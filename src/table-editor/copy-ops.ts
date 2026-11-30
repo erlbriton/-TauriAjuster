@@ -451,6 +451,15 @@ export async function copyBaseToController(): Promise<void> {
             `[BASE→CONTROLLER] Фаза 1 (запись): ${written.length} из ${targets.length} за ${Date.now() - t0} мс`,
         );
 
+        // ─── Пауза после завершения всех записей перед обратным чтением ───
+        const READBACK_DELAY_MS = 2000;
+        if (written.length > 0) {
+            console.log(
+                `[BASE→CONTROLLER] Запись завершена (${written.length}), пауза ${READBACK_DELAY_MS} мс перед чтением`,
+            );
+            await new Promise((resolve) => setTimeout(resolve, READBACK_DELAY_MS));
+        }
+
         // ─── ФАЗА 2: групповое чтение всех записанных регистров ──────────────
         const t1 = Date.now();
         const failedRows = await readBackAndUpdateUI(written, slaveAddr);
