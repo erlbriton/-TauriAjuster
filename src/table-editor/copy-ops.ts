@@ -240,7 +240,51 @@ export async function copyBaseToController(): Promise<void> {
     }
 
     const written: WrittenTarget[] = [];
-    const REFRESH_DELAY_MS = 2000;
+    const REFRESH_DELAY_MS = 4000;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'copy-busy-overlay';
+    overlay.style.cssText = [
+        'position:fixed',
+        'inset:0',
+        'z-index:9999',
+        'display:flex',
+        'flex-direction:column',
+        'align-items:center',
+        'justify-content:center',
+        'gap:12px',
+        'background:rgba(0,0,0,0.35)',
+        'color:#fff',
+        'font-size:14px',
+    ].join(';');
+
+    const spinner = document.createElement('div');
+    spinner.style.cssText = [
+        'width:44px',
+        'height:44px',
+        'border:4px solid rgba(255,255,255,0.3)',
+        'border-top-color:#fff',
+        'border-radius:50%',
+        'animation:copy-spin 0.8s linear infinite',
+    ].join(';');
+
+    const label = document.createElement('span');
+    label.textContent = 'Идёт запись в контроллер...';
+
+    if (!document.getElementById('copy-spin-style')) {
+        const style = document.createElement('style');
+        style.id = 'copy-spin-style';
+        style.textContent = '@keyframes copy-spin { to { transform: rotate(360deg); } }';
+        document.head.appendChild(style);
+    }
+
+    overlay.appendChild(spinner);
+    overlay.appendChild(label);
+    document.body.appendChild(overlay);
+
+    const removeOverlay = (): void => {
+        overlay.remove();
+    };
 
     try {
         // ─── ФАЗА 1: запись всех параметров ──────────────────────────────────
@@ -260,6 +304,8 @@ export async function copyBaseToController(): Promise<void> {
             );
             await new Promise((resolve) => setTimeout(resolve, REFRESH_DELAY_MS));
 
+            removeOverlay();
+
             const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
             if (refreshBtn) {
                 refreshBtn.click();
@@ -268,6 +314,7 @@ export async function copyBaseToController(): Promise<void> {
             }
         }
     } finally {
+        removeOverlay();
         if (wasPolling && stateObj) {
             stateObj.isPolling = true;
         }
@@ -282,7 +329,7 @@ export async function copyBaseToController(): Promise<void> {
         }).appState;
 
         const waitForLoopStop = async (): Promise<void> => {
-            const MAX_WAIT_MS = 2000;
+            const MAX_WAIT_MS = 4000;
             const STEP_MS = 50;
             let waited = 0;
             while (appStateRef?.isLoopRunning && waited < MAX_WAIT_MS) {
