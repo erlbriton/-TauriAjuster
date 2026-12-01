@@ -63,6 +63,11 @@ export function initBaseDirUI(deps: BaseDirUIDeps): void {
         void handleAdd();
     });
 
+    // «Удалить» — удалить выбранный путь из списка и controllers.txt.
+    document.getElementById('baseDirRemoveBtn')?.addEventListener('click', () => {
+        void handleRemove();
+    });
+
     // «Применить» — сохранить выбор и перезапустить приложение.
     document.getElementById('baseDirApplyBtn')?.addEventListener('click', () => {
         void handleApply(deps);
@@ -183,6 +188,40 @@ async function handleAdd(): Promise<void> {
     opt.textContent = selected;
     select.appendChild(opt);
     select.value = selected;
+}
+
+/**
+ * Обработчик «Удалить»: удаляет выбранный в списке путь из controllers.txt
+ * и убирает соответствующий пункт из выпадающего списка.
+ */
+async function handleRemove(): Promise<void> {
+    const select = document.getElementById('baseDirSelect') as HTMLSelectElement | null;
+    if (!select) return;
+
+    const value = select.value;
+    if (!value || value === DEFAULT_OPTION_VALUE) {
+        showIdModal('Пункт по умолчанию удалить нельзя.');
+        return;
+    }
+
+    const confirmed = await ask(
+        `Удалить папку из списка?\n\n${value}`,
+        { title: 'Удаление папки базы', kind: 'warning' },
+    );
+    if (!confirmed) return;
+
+    try {
+        await invoke('remove_saved_base', { path: value });
+    } catch (err) {
+        console.error('[base-dir-ui] Ошибка удаления папки:', err);
+        const msg = err instanceof Error ? err.message : String(err);
+        showIdModal('Не удалось удалить папку:\n' + msg);
+        return;
+    }
+
+    const opt = Array.from(select.options).find((o) => o.value === value);
+    if (opt) opt.remove();
+    select.value = DEFAULT_OPTION_VALUE;
 }
 
 /**

@@ -313,3 +313,84 @@ pub fn controllers_file_exists(state: tauri::State<'_, AppConfigState>) -> bool 
     );
     exists
 }
+
+/// Команда: удалить указанный путь из списка сохранённых баз в controllers.txt.
+/// Если удаляемый путь был активным (`current=`), строка `current=` также убирается.
+#[tauri::command]
+pub fn remove_saved_base(
+    state: tauri::State<'_, AppConfigState>,
+    path: String,
+) -> Result<(), String> {
+    let file_path = state.controllers_file();
+    let target = path.trim();
+    eprintln!(
+        "[RUST] remove_saved_base: path = '{}', файл = '{}'",
+        target,
+        file_path.display()
+    );
+
+    if target.is_empty() || !file_path.exists() {
+        return Ok(());
+    }
+
+    let content = fs::read_to_string(&file_path).map_err(|e| {
+        format!(
+            "Не удалось прочитать файл '{}': {}",
+            file_path.display(),
+            e
+        )
+    })?;
+
+    let mut current: Option<String> = None;
+    let mut saved: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("current=") {
+            let p = rest.trim();
+            if !p.is_empty() {
+                current = Some(p.to_string());
+            }
+            continue;
+        }
+        if trimmed == target {
+            continue;
+        }
+        if seen.insert(trimmed.to_string()) {
+            saved.push(trimmed.to_string());
+        }
+    }
+
+    if current.as_deref() == Some(target) {
+        current = None;
+    }
+
+    let mut new_content = String::new();
+    if let Some(curr) = current {
+        new_content.push_str(&format!("current={}\n", curr));
+    }
+    for p in &saved {
+        new_content.push_str(p);
+        new_content.push('\n');
+    }
+
+    fs::write(&file_path, new_content).map_err(|e| {
+        format!(
+            "Не удалось записать файл '{}': {}",
+            file_path.display(),
+            e
+        )
+    })?;
+
+    eprintln!(
+        "[RUST] remove_saved_base: удалён '{}', осталось {} путей",
+        target,
+        saved.len()
+    );
+
+    Ok(())
+}

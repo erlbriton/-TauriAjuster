@@ -46,6 +46,7 @@ pub fn run() {
             commands::controllers::list_saved_bases,
             commands::controllers::set_base_dir,
             commands::controllers::reset_base_dir,
+            commands::controllers::remove_saved_base,
             commands::ini::scan_devices_folder,
             commands::serial::list_serial_ports,
             commands::serial::open_serial_port,
