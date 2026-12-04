@@ -126,6 +126,13 @@ export class WaveformRenderer {
             g.lineTo(x, y);
         }
 
+        const lastSample = draw[draw.length - 1];
+        if (lastSample && lastSample.time < currentTime) {
+            const endX = Math.max(0, Math.min(width, getX(currentTime)));
+            const endY = getY(lastSample.value);
+            g.lineTo(endX, endY);
+        }
+
         g.stroke({ width: 2, color: waveColor, alpha: 0.95 });
     }
 
