@@ -10,8 +10,8 @@ import { calculateCRC } from './modbus-crc.js';
 import { IniDataType, type IniParameter } from '../core/ini/index.js';
 
 /**
- * Декодирует 32-битное значение из двух 16-битных слов Modbus.
- * Учитывает тип данных (Float, Long, Int32, DWord).
+- Декодирует 32-битное значение из двух 16-битных слов Modbus.
+- Учитывает тип данных (Float, Long, Int32, DWord).
  */
 export function decode32BitValue(high: number, low: number, dataType: IniDataType): number {
     switch (dataType) {
@@ -34,7 +34,7 @@ export function decode32BitValue(high: number, low: number, dataType: IniDataTyp
 }
 
 /**
- * Декодирует 16-битное значение с учётом типа (знак, бит).
+- Декодирует 16-битное значение с учётом типа (знак, бит).
  */
 export function decode16BitValue(word: number, param: IniParameter): number {
     if (param.isBit && param.bitIndex !== null) {
@@ -49,9 +49,9 @@ export function decode16BitValue(word: number, param: IniParameter): number {
 }
 
 /**
- * Запись регистров по Modbus FC 0x10 (Write Multiple Registers).
- * Чистый serial-примитив, без DOM — переносим в нативные проекты.
- * Используется всегда, даже для одного регистра (по требованию протокола устройства).
+- Запись регистров по Modbus FC 0x10 (Write Multiple Registers).
+- Чистый serial-примитив, без DOM — переносим в нативные проекты.
+- Используется всегда, даже для одного регистра (по требованию протокола устройства).
  */
 export async function writeRegistersFC16(
     slaveAddr: number,
@@ -112,9 +112,9 @@ export async function writeRegistersFC16(
 }
 
 /**
- * Чтение регистров по Modbus FC 0x03 (Read Holding Registers).
- * Чистый serial-примитив, без DOM — переносим в нативные проекты.
- * Возвращает массив прочитанных слов или null при ошибке/таймауте.
+- Чтение регистров по Modbus FC 0x03 (Read Holding Registers).
+- Чистый serial-примитив, без DOM — переносим в нативные проекты.
+- Возвращает массив прочитанных слов или null при ошибке/таймауте.
  */
 export async function readHoldingRegistersFC03(
     slaveAddr: number,
@@ -148,7 +148,7 @@ export async function readHoldingRegistersFC03(
     };
 
     try {
-        const reply = await serialManager.executeTransaction(packet, checkComplete, 300);
+        const reply = await serialManager.executeTransaction(packet, checkComplete, 800);
         if (!reply) return null;
 
         if (reply.length >= 3 && reply[1] === 0x03) {

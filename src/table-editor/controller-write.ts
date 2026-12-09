@@ -180,6 +180,11 @@ export async function processControllerWrite(
                 // Пауза: контроллеру нужно время, чтобы применить значение.
                 await new Promise((resolve) => setTimeout(resolve, 500));
                 readWords = await readHoldingRegistersFC03(slaveAddr, reg, plan.words.length);
+                if (readWords === null) {
+                    console.warn('[CONTROLLER] Повторное обратное чтение FC03 после паузы...');
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                    readWords = await readHoldingRegistersFC03(slaveAddr, reg, plan.words.length);
+                }
             }
         } finally {
             if (wasPolling) {

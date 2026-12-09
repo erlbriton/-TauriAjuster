@@ -133,7 +133,7 @@ export async function updateDeviceRegisters(
           return false;
         };
 
-                const reply: Uint8Array | null = await serialManager.executeTransaction(
+        const reply: Uint8Array | null = await serialManager.executeTransaction(
           finalPacket,
           checkComplete,
           300,
@@ -195,7 +195,7 @@ export async function updateDeviceRegisters(
 
                     let hexValue = "";
 
-                   // dataType уже в верхнем регистре (нормализован выше).
+                    // dataType уже в верхнем регистре (нормализован выше).
                     if (dataType === "TPRMLIST") {
                       if (sub === "H") {
                         const byteVal = (word >> 8) & 0xff;
@@ -295,9 +295,14 @@ export async function updateDeviceRegisters(
             console.warn(`[UpdateDevice] Неполный ответ от батча ${batch.start}`);
             success = false;
           }
+        } else if (reply && reply.length >= 3 && reply[1] === 0x83) {
+          const excCode = reply[2];
+          const replyHex = Array.from(reply).map((b) => '0x' + b.toString(16).padStart(2, '0')).join(' ');
+          console.warn(`[UpdateDevice] Пропуск батча ${batch.start} (count=${count}) из-за исключения Modbus 0x83 (code=0x${excCode.toString(16).padStart(2, '0')}, reply=${replyHex})`);
         } else {
-          // Таймаут (reply === null) или некорректный ответ (например, ошибка Modbus 0x83)
-          console.warn(`[UpdateDevice] Нет ответа от батча ${batch.start} (reply=${reply ? 'error' : 'null'})`);
+          // Таймаут (reply === null) или некорректный ответ
+          const replyHex = reply ? Array.from(reply).map((b) => '0x' + b.toString(16).padStart(2, '0')).join(' ') : 'null';
+          console.warn(`[UpdateDevice] Нет ответа от батча ${batch.start} (count=${count}, reply=${replyHex})`);
           success = false;
         }
       } catch (err) {

@@ -90,13 +90,16 @@ pub fn serial_transaction(
     let mut guard = state.port.lock().map_err(|e| e.to_string())?;
     let port = guard.as_mut().ok_or_else(|| "Порт не открыт".to_string())?;
 
-    // 1. Пишем пакет. При фатальной ошибке (обрыв USB, ERROR_BAD_COMMAND и т.п.)
+    // 1. Очищаем возможные остатки во входном буфере и пишем пакет.
+    //    При фатальной ошибке (обрыв USB, ERROR_BAD_COMMAND и т.п.)
     //    сбрасываем handle в state, чтобы следующее открытие создало свежий.
+    let _ = port.clear(serialport::ClearBuffer::Input);
     if let Err(e) = port.write_all(&data) {
         eprintln!("[RUST] serial_transaction: фатальная ошибка write: {}", e);
         *guard = None;
         return Err(format!("Ошибка записи в порт: {}", e));
     }
+    let _ = port.flush();
 
     // 2. Читаем ответ до timeout_ms или до 3 мс тишины после первого байта.
     let mut result: Vec<u8> = Vec::new();
@@ -140,6 +143,14 @@ pub fn serial_transaction(
             }
         }
     }
+
+    eprintln!(
+        "[RUST] serial_transaction: tx_len={}, rx_len={}, elapsed_ms={}, timeout_ms={}",
+        data.len(),
+        result.len(),
+        start.elapsed().as_millis(),
+        timeout_ms
+    );
 
     Ok(result)
 }

@@ -20,11 +20,11 @@
     "@codemirror/view": "^6.43.11",
     "@google/genai": "^2.4.0",
     "@lezer/highlight": "^1.2.3",
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-fs": "^2.5.2",
-    "@tauri-apps/plugin-opener": "^2",
-    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/api": "^2.12.0",
+    "@tauri-apps/plugin-dialog": "^2.8.0",
+    "@tauri-apps/plugin-fs": "^2.6.0",
+    "@tauri-apps/plugin-opener": "^2.6.0",
+    "@tauri-apps/plugin-process": "^2.2.0",
     "dotenv": "^17.2.3",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
@@ -32,7 +32,7 @@
     "pixi.js": "^8.20.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "^2.12.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.20.2",
     "autoprefixer": "^10.4.21",
@@ -40,5 +40,8 @@
     "tsx": "^4.21.0",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

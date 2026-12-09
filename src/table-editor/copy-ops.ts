@@ -7,6 +7,40 @@ import { planControllerWrite } from '../ini-manager/tree-core.js';
 import { writeRegistersFC16, readHoldingRegistersFC03 } from '../serial/serial-actions.js';
 import { getTableEditorState } from '../ini-manager/table-editor.js';
 
+const INTER_WRITE_DELAY_MS = 50;
+const FC16_RETRY_DELAY_MS = 150;
+const MAX_FC16_RETRIES = 2;
+
+async function sleepMs(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function writeFC16WithRetry(
+    slaveAddr: number,
+    startReg: number,
+    words: number[],
+): Promise<boolean> {
+    const firstOk = await writeRegistersFC16(slaveAddr, startReg, words);
+    if (firstOk) {
+        await sleepMs(INTER_WRITE_DELAY_MS);
+        return true;
+    }
+
+    for (let attempt = 1; attempt <= MAX_FC16_RETRIES; attempt++) {
+        console.warn(
+            `[BASE→CONTROLLER] Повтор ${attempt}/${MAX_FC16_RETRIES} FC16 после сбоя: reg=0x${startReg.toString(16)}, words=${words.length}`,
+        );
+        await sleepMs(FC16_RETRY_DELAY_MS);
+        const retryOk = await writeRegistersFC16(slaveAddr, startReg, words);
+        if (retryOk) {
+            await sleepMs(INTER_WRITE_DELAY_MS);
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /**
  * Копирует значения Контроллера (колонки 6,7) в Базу (колонки 4,5)
  * для всех строк таблицы — только в памяти браузера.
@@ -88,27 +122,23 @@ export function copyControllerToBase(): number {
 // База → Контроллер (запись по Modbus + обновление через #refresh-btn)
 // ─────────────────────────────────────────────
 
-interface WrittenTarget {
+const MAX_FC16_REGISTERS = 123;
+const GAP_FILL_WORD = 0xFFFF;
+
+interface PlannedRowItem {
     tr: HTMLTableRowElement;
-    startReg: number;
-    expectedWords: number[];
+    reg: number;
     dataType: string;
     baseText: string;
     hexIndex: number;
-    kind: 'words' | 'byte' | 'bit';
-    byteValue: number;
-    bytePos: 'L' | 'H';
-    bitValue: number;
+    plan: ReturnType<typeof planControllerWrite>;
 }
 
-/**
- * Записывает одно значение в контроллер.
- * Для byte/bit делает предварительное чтение слова, чтобы не затереть соседние биты/байты.
- */
-async function writeOneTarget(
-    tr: HTMLTableRowElement,
-    slaveAddr: number,
-): Promise<WrittenTarget | null> {
+function buildRowPlanItem(tr: HTMLTableRowElement): PlannedRowItem | null {
+    const regStr = tr.getAttribute('data-reg') || '';
+    const reg = parseInt(regStr, 16);
+    if (!regStr || isNaN(reg)) return null;
+
     const dataType = (tr.getAttribute('data-type') || '').toUpperCase();
     const sub = tr.getAttribute('data-sub') || '';
     const tds = tr.querySelectorAll('td');
@@ -152,62 +182,14 @@ async function writeOneTarget(
     const plan = planControllerWrite(dataType, editType, valueStr, scale, sub, bytePos);
     if (!plan.ok) return null;
 
-    const reg = parseInt(tr.getAttribute('data-reg') || '', 16);
-    if (isNaN(reg)) return null;
-
     const hexIndex = parseInt(tr.getAttribute('data-hex-index') || '-1', 10);
-
-    // ── WORDS: пишем без чтения ─────────────────────────────────────────────
-    if (plan.kind === 'words') {
-        await writeRegistersFC16(slaveAddr, reg, plan.words);
-        return {
-            tr, startReg: reg, expectedWords: plan.words, dataType,
-            baseText, hexIndex, kind: 'words',
-            byteValue: 0, bytePos: 'L', bitValue: 0,
-        };
-    }
-
-    // ── BYTE: read-modify-write (соседний байт нельзя затирать) ─────────────
-    if (plan.kind === 'byte') {
-        const words = await readHoldingRegistersFC03(slaveAddr, reg, 1);
-        if (!words) return null;
-        const currentWord = words[0];
-        const highByte = (currentWord >> 8) & 0xFF;
-        const lowByte = currentWord & 0xFF;
-        const newWord = plan.bytePos === 'H'
-            ? ((plan.byteValue << 8) | lowByte) & 0xFFFF
-            : ((highByte << 8) | plan.byteValue) & 0xFFFF;
-        await writeRegistersFC16(slaveAddr, reg, [newWord]);
-        return {
-            tr, startReg: reg, expectedWords: [newWord], dataType,
-            baseText, hexIndex, kind: 'byte',
-            byteValue: plan.byteValue, bytePos: plan.bytePos, bitValue: 0,
-        };
-    }
-
-    // ── BIT: read-modify-write (соседние биты нельзя затирать) ──────────────
-    if (plan.kind === 'bit') {
-        const words = await readHoldingRegistersFC03(slaveAddr, reg, 1);
-        if (!words) return null;
-        const currentWord = words[0];
-        const bitMask = 1 << plan.bitIndex;
-        const newWord = plan.bitValue === 1
-            ? (currentWord | bitMask) & 0xFFFF
-            : (currentWord & ~bitMask) & 0xFFFF;
-        await writeRegistersFC16(slaveAddr, reg, [newWord]);
-        return {
-            tr, startReg: reg, expectedWords: [newWord], dataType,
-            baseText, hexIndex, kind: 'bit',
-            byteValue: 0, bytePos: 'L', bitValue: plan.bitValue,
-        };
-    }
-
-    return null;
+    return { tr, reg, dataType, baseText, hexIndex, plan };
 }
 
 /**
- * Копирует в Контроллер только параметры, где База ≠ Контроллер.
- * После завершения записи выдерживает паузу 2000 мс и кликает по #refresh-btn.
+ * Копирует в Контроллер все параметры с валидным адресом регистра (без фильтрации по совпадению),
+ * заполняя разрывы значением 0xFFFF и отправляя пачками по <= 123 регистра через FC16.
+ * После завершения записи выдерживает паузу и кликает по #refresh-btn.
  */
 export async function copyBaseToController(): Promise<void> {
     const stateObj = getTableEditorState();
@@ -217,30 +199,93 @@ export async function copyBaseToController(): Promise<void> {
         document.querySelectorAll<HTMLTableRowElement>('#grid-data-rows tr'),
     );
 
-    // Отбираем строки: есть регистр И База ≠ Контроллер
-    const targets: HTMLTableRowElement[] = [];
+    const items: PlannedRowItem[] = [];
     for (const tr of rows) {
-        const addrStr = tr.getAttribute('data-reg');
-        if (!addrStr || isNaN(parseInt(addrStr, 16))) continue;
-        const dataType = (tr.getAttribute('data-type') || '').toUpperCase();
-        if (!baseControllerMismatch(tr, dataType)) continue;
-        targets.push(tr);
+        const item = buildRowPlanItem(tr);
+        if (item) items.push(item);
     }
 
-    if (targets.length === 0) {
-        console.log('[BASE→CONTROLLER] Расхождений База/Контроллер нет — запись не требуется.');
+    if (items.length === 0) {
+        console.log('[BASE→CONTROLLER] Нет параметров с валидным регистром для записи.');
         return;
     }
 
-    console.log(`[BASE→CONTROLLER] Параметров к записи: ${targets.length}`);
+    // Собираем карту адрес_регистра -> 16-битное слово (разрывы заполним 0xFFFF при сборке блока)
+    const regWordMap = new Map<number, number>();
+    let minReg = Infinity;
+    let maxReg = -Infinity;
+
+    for (const item of items) {
+        const p = item.plan;
+        if (!p.ok) continue;
+
+        if (p.kind === 'words') {
+            for (let i = 0; i < p.words.length; i++) {
+                const addr = item.reg + i;
+                regWordMap.set(addr, p.words[i] & 0xFFFF);
+                if (addr < minReg) minReg = addr;
+                if (addr > maxReg) maxReg = addr;
+            }
+        } else if (p.kind === 'byte') {
+            const currentWord = regWordMap.get(item.reg) ?? 0x0000;
+            const highByte = (currentWord >> 8) & 0xFF;
+            const lowByte = currentWord & 0xFF;
+            const nextWord = p.bytePos === 'H'
+                ? ((p.byteValue << 8) | lowByte) & 0xFFFF
+                : ((highByte << 8) | p.byteValue) & 0xFFFF;
+            regWordMap.set(item.reg, nextWord);
+            if (item.reg < minReg) minReg = item.reg;
+            if (item.reg > maxReg) maxReg = item.reg;
+        } else if (p.kind === 'bit') {
+            const currentWord = regWordMap.get(item.reg) ?? 0x0000;
+            const bitMask = 1 << p.bitIndex;
+            const nextWord = p.bitValue === 1
+                ? (currentWord | bitMask) & 0xFFFF
+                : (currentWord & ~bitMask) & 0xFFFF;
+            regWordMap.set(item.reg, nextWord);
+            if (item.reg < minReg) minReg = item.reg;
+            if (item.reg > maxReg) maxReg = item.reg;
+        }
+    }
+
+    if (regWordMap.size === 0 || !isFinite(minReg) || !isFinite(maxReg)) {
+        console.log('[BASE→CONTROLLER] Нет слов для записи.');
+        return;
+    }
+
+    const totalSpan = maxReg - minReg + 1;
+    const flatWords: number[] = new Array<number>(totalSpan);
+    for (let offset = 0; offset < totalSpan; offset++) {
+        const addr = minReg + offset;
+        flatWords[offset] = regWordMap.has(addr) ? (regWordMap.get(addr) as number) : GAP_FILL_WORD;
+    }
+
+    const chunks: Array<{ startReg: number; words: number[] }> = [];
+    for (let offset = 0; offset < flatWords.length; offset += MAX_FC16_REGISTERS) {
+        chunks.push({
+            startReg: minReg + offset,
+            words: flatWords.slice(offset, offset + MAX_FC16_REGISTERS),
+        });
+    }
+
+    console.log(
+        `[BASE→CONTROLLER] Параметров: ${items.length}, диапазон: 0x${minReg.toString(16)}..0x${maxReg.toString(16)} (${totalSpan} рег.), блоков FC16 (<= ${MAX_FC16_REGISTERS}): ${chunks.length}`,
+    );
+
+    const appStateRef = (window as unknown as {
+        appState?: { isLoopRunning?: boolean };
+    }).appState;
 
     const wasPolling = stateObj?.isPolling === true;
     if (wasPolling && stateObj) {
         stateObj.isPolling = false;
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        const stopDeadline = Date.now() + 2000;
+        while (appStateRef?.isLoopRunning && Date.now() < stopDeadline) {
+            await sleepMs(20);
+        }
     }
 
-    const written: WrittenTarget[] = [];
+    let writtenChunks = 0;
     const REFRESH_DELAY_MS = 4000;
 
     const overlay = document.createElement('div');
@@ -263,22 +308,28 @@ export async function copyBaseToController(): Promise<void> {
     };
 
     try {
-        // ─── ФАЗА 1: запись всех параметров ──────────────────────────────────
+        // ─── ФАЗА 1: пакетная запись всех регистров (разрывы заполнены 0xFFFF) ─
         const t0 = Date.now();
-        for (const tr of targets) {
-            const result = await writeOneTarget(tr, slaveAddr);
-            if (result) written.push(result);
+        for (const chunk of chunks) {
+            const ok = await writeFC16WithRetry(slaveAddr, chunk.startReg, chunk.words);
+            if (ok) {
+                writtenChunks++;
+            } else {
+                console.error(
+                    `[BASE→CONTROLLER] Ошибка записи блока FC16: reg=0x${chunk.startReg.toString(16)}, count=${chunk.words.length}`,
+                );
+            }
         }
         console.log(
-            `[BASE→CONTROLLER] Фаза 1 (запись): ${written.length} из ${targets.length} за ${Date.now() - t0} мс`,
+            `[BASE→CONTROLLER] Фаза 1 (пакетный FC16): блоков ${writtenChunks}/${chunks.length} за ${Date.now() - t0} мс`,
         );
 
         // ─── Пауза после записи и клик по «Обновить» ───────────────────────
-        if (written.length > 0) {
+        if (writtenChunks > 0) {
             console.log(
-                `[BASE→CONTROLLER] Запись завершена (${written.length}), пауза ${REFRESH_DELAY_MS} мс перед кликом #refresh-btn`,
+                `[BASE→CONTROLLER] Запись завершена (${writtenChunks} блок.), пауза ${REFRESH_DELAY_MS} мс перед кликом #refresh-btn`,
             );
-            await new Promise((resolve) => setTimeout(resolve, REFRESH_DELAY_MS));
+            await sleepMs(REFRESH_DELAY_MS);
 
             removeOverlay();
 
@@ -300,16 +351,12 @@ export async function copyBaseToController(): Promise<void> {
     // дождаться, когда старый readLoop полностью завершится и сбросит
     // isLoopRunning = false.
     if (wasPolling) {
-        const appStateRef = (window as unknown as {
-            appState?: { isLoopRunning?: boolean };
-        }).appState;
-
         const waitForLoopStop = async (): Promise<void> => {
             const MAX_WAIT_MS = 4000;
             const STEP_MS = 50;
             let waited = 0;
             while (appStateRef?.isLoopRunning && waited < MAX_WAIT_MS) {
-                await new Promise((r) => setTimeout(r, STEP_MS));
+                await sleepMs(STEP_MS);
                 waited += STEP_MS;
             }
             if (appStateRef?.isLoopRunning) {
