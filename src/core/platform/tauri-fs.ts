@@ -5,6 +5,7 @@
 
 import { ask } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { getCurrentIniFilePath } from '../../ini-manager/file-loader.js'; // <-- ДОБАВЛЕН ИМПОРТ
 // exists и mkdir больше не нужны — проверка и создание папки вынесены в Rust-команду
 // executableDir тоже не нужен — путь определяется на Rust-стороне
 import type { IFileSaver } from './fs.js';
@@ -31,11 +32,17 @@ export class TauriFileSaver implements IFileSaver {
       // Вызываем Rust-команду: сначала пытаемся получить путь БЕЗ создания
       const invoke = (window as unknown as { __TAURI__: { core: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core.invoke;
       
+      // Получаем текущий путь к INI из глобального хранилища (file-store.ts)
+      const currentIniPath = getCurrentIniFilePath();
+
       try {
         // invoke из window.__TAURI__.core не принимает generic-параметр,
         // поэтому явно приводим результат (который Rust возвращает как String)
         // к типу string через as string.
-        const recordsDir = (await invoke('ensure_records_dir', { create: false })) as string;
+        const recordsDir = (await invoke('ensure_records_dir', { 
+            create: false, 
+            currentIniPath: currentIniPath || null 
+        })) as string;
         return recordsDir;
       } catch (error) {
         // Проверяем, это наша специальная ошибка "папки нет" или реальная ошибка
@@ -63,7 +70,10 @@ export class TauriFileSaver implements IFileSaver {
         // Создаём папку (вызываем Rust-команду с create: true)
         // invoke из window.__TAURI__.core не принимает generic-параметр,
         // поэтому явно приводим результат к типу string через as string.
-        const recordsDir = (await invoke('ensure_records_dir', { create: true })) as string;
+        const recordsDir = (await invoke('ensure_records_dir', { 
+            create: true, 
+            currentIniPath: currentIniPath || null 
+        })) as string;
         console.log(`[TauriFileSaver] Папка создана: ${recordsDir}`);
         return recordsDir;
       }

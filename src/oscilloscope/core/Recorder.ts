@@ -204,7 +204,7 @@ export class Recorder {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const filename =
-      `oscilloscope_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+      `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
       `_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.rec`;
 
     // Возвращаем путь к записанному файлу (или null, если записи не было).

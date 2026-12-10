@@ -72,9 +72,29 @@ use crate::app_config::AppConfigState;
 pub fn ensure_records_dir(
     state: tauri::State<'_, AppConfigState>,
     create: bool,
+    current_ini_path: Option<String>, // <-- ДОБАВЛЕН ПАРАМЕТР
 ) -> Result<String, String> {
-    // Папка Records — внутри текущей базовой папки.
-    let records_path = state.base_dir.join("Records");
+    let mut records_path = state.base_dir.join("Records"); // Запасной вариант
+
+    // 1. Если передан путь к INI-файлу, ищем папку "Devices" среди его родителей
+    if let Some(path_str) = current_ini_path {
+        if !path_str.is_empty() {
+            let p = std::path::Path::new(&path_str);
+            for ancestor in p.ancestors() {
+                if ancestor.file_name().map_or(false, |name| name == "Devices") {
+                    if let Some(parent) = ancestor.parent() {
+                        records_path = parent.join("Records");
+                    }
+                    break;
+                }
+            }
+        }
+    } else {
+        // 2. Если путь не передан, используем старую логику (на 2 уровня вверх)
+        if let Some(grandparent) = state.base_dir.parent().and_then(|p| p.parent()) {
+            records_path = grandparent.join("Records");
+        }
+    }
 
     // Проверяем существование
     if !records_path.exists() {

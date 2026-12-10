@@ -25,4 +25,6 @@ export interface AppState {
   currentIniConfig: IniConfig | null;
   /** Пауза между циклами опроса в миллисекундах (по умолчанию 20) */
   pollDelayMs: number;
+  /** Абсолютный путь к текущему загруженному INI-файлу */
+  currentIniPath: string | null;
 }
