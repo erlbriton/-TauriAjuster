@@ -35,6 +35,7 @@ export class ChannelRow {
     private readonly colorIndicator: HTMLSpanElement;
     private isVisible: boolean = true;
     private lastHex: string = "";
+    private wheelHandler: (e: WheelEvent) => void; // <-- ДОБАВЛЕНО
     private lastValue: string = "";
     private lastUpdateTime: number = 0; // Троттлинг обновления цифр: 5 Гц вместо ~50 Гц
     private coefficientModal: CoefficientModal | null = null;
@@ -171,6 +172,58 @@ export class ChannelRow {
                 onDelete: () => this.handleDelete(),
             });
         });
+
+        // --- ИЗМЕНЕНИЕ ВЫСОТЫ СТРОКИ (Shift + Колесо мыши) ---
+        this.wheelHandler = (e: WheelEvent) => {
+            // 1. Проверяем, зажат ли Shift, и является ли текущая строка выделенной
+            if (!e.shiftKey || !this.element.classList.contains('selected')) return;
+            
+            // 2. Игнорируем только битовые параметры
+            if (this.channel.isBit) return;
+
+            e.preventDefault(); // Отменяем стандартный скролл страницы
+
+            const step = 5; 
+            const minHeight = 25; 
+            const maxHeight = 600; 
+
+            let newHeight = this.channel.rowHeight;
+            if (e.deltaY < 0) {
+                newHeight += step; 
+            } else {
+                newHeight -= step; 
+            }
+
+            newHeight = Math.max(minHeight, Math.min(maxHeight, newHeight));
+
+            if (newHeight !== this.channel.rowHeight) {
+                this.channel.rowHeight = newHeight;
+                this.element.style.height = `${newHeight}px`;
+
+                // 1. Триггерим колбэк для пересчета координат и высот PixiView.
+                // В OscilloscopeRenderer.ts он вызывает syncViewPositions(ctx),
+                // которая обновляет view.bounds.height для каждого графика.
+                if (this.onChannelUpdated) {
+                    this.onChannelUpdated(this.channel);
+                }
+
+                // 2. Принудительно перерисовываем холст под новые размеры
+                const osc = window.osc;
+                if (osc) {
+                    if (typeof osc.checkAndUpdateCompositeHeight === 'function') {
+                        osc.checkAndUpdateCompositeHeight(this.channel.id);
+                    }
+                    if (typeof osc.syncCanvasLayout === 'function') {
+                        osc.syncCanvasLayout();
+                    }
+                    if (typeof osc.renderVisibleGraphs === 'function') {
+                        osc.renderVisibleGraphs();
+                    }
+                }
+            }
+        };
+        // Вешаем обработчик на весь документ, чтобы колесо работало, даже если курсор выйдет за пределы строки при сжатии
+        document.addEventListener('wheel', this.wheelHandler, { passive: false });
     }
 
     public openProperties(allowBitSave: boolean = false): void {
@@ -303,6 +356,9 @@ export class ChannelRow {
     }
 
     public remove(): void {
+        // Удаляем глобальный обработчик колеса мыши
+        document.removeEventListener('wheel', this.wheelHandler, { passive: false } as any);
+        
         if (this.element.parentElement) {
             this.element.parentElement.removeChild(this.element);
         }
