@@ -9,7 +9,7 @@
 /// Команда: открыть новое окно для просмотра осциллограмм (.rec файлов).
 /// Создаёт отдельное окно Tauri с загрузкой rec-viewer.html.
 #[tauri::command]
-pub fn open_rec_viewer(app_handle: tauri::AppHandle) -> Result<(), String> {
+pub async  fn open_rec_viewer(app_handle: tauri::AppHandle) -> Result<(), String> {
     eprintln!("[RUST] open_rec_viewer: создание нового окна");
 
     // Создаём новое окно с уникальной меткой "rec_viewer".
