@@ -44,6 +44,7 @@ const appState: AppState = {
   currentIniContent: null,
   currentIniConfig: null,
   pollDelayMs: 20,
+  currentIniPath: null,
 };
 
 // Публикуем appState глобально: он нужен модулям, которые не получают
